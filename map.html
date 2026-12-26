@@ -1,0 +1,85 @@
+<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>公车模拟器导航</title><style>:root{color-scheme:light dark;--bg:#eef3f1;--fg:#10261f;--card:#fff;--line:#c5d5cf;--go:#08735f}@media(prefers-color-scheme:dark){:root{--bg:#0e1c18;--fg:#e4f0ec;--card:#172b25;--line:#2e4a41;--go:#1f9c82}}body{font:16px system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--fg);max-width:720px;margin:auto;padding:16px}input,textarea,select,button{font:inherit;box-sizing:border-box;padding:10px;margin:4px 0;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);max-width:100%}.w{width:100%}button{background:var(--go);color:#fff;border:0}a{color:var(--go)} video{width:100%;touch-action:none}#box{position:relative}#sel{position:absolute;border:3px solid #ff5a1f;pointer-events:none}li.on{background:var(--go);color:#fff}[hidden]{display:none}</style>
+<h1>公车模拟器导航</h1><button id="t1">1. 做路线</button> <button id="t2">2. 开车导航</button>
+<section id="p1">
+
+<p><button id="demo">填入范本</button></p>
+<input class="w" id="name" placeholder="路线名称，如 21">
+<textarea class="w" id="note" rows="2" placeholder="路线说明"></textarea>
+<input class="w" id="link" placeholder="资料来源链接（只做记录）">
+<p>上传站牌或路线截图，自动认字（首次需下载语言包）：<br><input type="file" id="img" accept="image/*" multiple></p>
+<textarea class="w" id="stops" rows="12" placeholder="每行一站：站名 | 转弯提示&#10;民德橋 | 前方左转"></textarea>
+<button id="clean">整理贴上的网页文字</button>
+<div id="msg" role="status"></div>
+<button id="save">保存路线</button> <button id="dl">下载 routes.json</button>
+<h2>说明生成器</h2>
+<input class="w" id="dir" placeholder="方向，如 往臺中刑務所演武場"><input class="w" id="tip" placeholder="注意事项（可不填）">
+<button id="gen">生成说明</button>
+<h2>图片生成器</h2>
+<button id="pic">生成路线图片</button><div><canvas id="cv" width="720" height="0" style="max-width:100%"></canvas></div><button id="save2" hidden>下载图片</button>
+<p>导入备份：<input type="file" id="imp" accept=".json"></p>
+</section><section id="p2" hidden>
+
+<input class="w" id="q" placeholder="搜索路线或站名"><select class="w" id="pick"></select><p id="rnote"></p>
+<button id="share">选择投屏窗口</button><p>然后在画面上拖出“站名”所在的框。</p>
+<div id="box"><video id="v" autoplay muted playsinline></video><div id="sel"></div></div>
+<p id="rmsg" role="status"></p><ol id="list"></ol>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const load=()=>{try{return JSON.parse(localStorage.getItem('routes'))||[]}catch(e){return[]}};
+let routes=load();
+const store=()=>{try{localStorage.setItem('routes',JSON.stringify(routes))}catch(e){$('msg').textContent='无法保存，请下载备份'}};
+$('img').onchange=async e=>{try{for(const f of e.target.files){$('msg').textContent='识别中：'+f.name;
+const r=await Tesseract.recognize(f,'chi_tra');
+const t=r.data.text.split('\n').map(s=>s.replace(/\s/g,'').replace(/^(\d+分|\d\d:\d\d|進站中)/,'')).filter(s=>/[\u4e00-\u9fff]{2}/.test(s));
+$('stops').value+=($('stops').value?'\n':'')+t.join('\n')}
+$('msg').textContent='完成，请检查错字并删掉多余的行'}catch(x){$('msg').textContent='识别失败，请检查网络后重新选择图片'}};
+$('demo').onclick=()=>{$('name').value='范本21';$('note').value='往臺中刑務所演武場方向。范本示范用，转弯提示为虚构，请按游戏实际路线修改。';$('link').value='https://www.youtube.com/watch?v=TGlUoNqAuhQ';
+$('stops').value='民德橋 | 起点，请关门出发\n昌龍橋 | 继续直行\n原村山莊 | 前方左转\n三角埔 | 继续直行\n復興橋 | 过桥后右转'};
+$('clean').onclick=()=>{const out=$('stops').value.split('\n').map(l=>l.trim().replace(/^(\d+\s*分|\d\d:\d\d|進站中|\d+[.、])\s*/,'')).filter(l=>/[\u4e00-\u9fff]{2}/.test(l)&&l.length<40&&!/更新|回到|登入|廣告|首頁/.test(l));
+$('stops').value=[...new Set(out)].join('\n');$('msg').textContent='已整理，请删掉不是站名的行'};
+$('save').onclick=()=>{const name=$('name').value.trim();
+const stops=$('stops').value.split('\n').map(l=>{const[n,...s]=l.split(/[|｜]/);return{name:n.trim(),say:s.join(' ').trim()}}).filter(s=>s.name);
+if(!name||!stops.length){$('msg').textContent='请填路线名称和站点';return}
+routes=routes.filter(r=>r.name!==name).concat({name,note:$('note').value,link:$('link').value,stops});store();$('msg').textContent='已保存 '+name};
+const names=()=>$('stops').value.split('\n').map(l=>l.split(/[|｜]/)[0].trim()).filter(Boolean);
+$('gen').onclick=()=>{const n=names();if(!n.length){$('msg').textContent='请先填站点';$('msg').scrollIntoView();return}
+const mid=n.slice(1,-1);const via=mid.filter((_,i)=>i%Math.ceil(mid.length/3)===0).join('、');
+$('note').value=['起点 → 终点：'+n[0]+' → '+n[n.length-1],'方向：'+$('dir').value,'主要经过：'+(via||'无'),'共 '+n.length+' 站','注意事项：'+($('tip').value||'无')].join('\n');
+$('msg').textContent='说明已填入上方，可再修改';$('note').rows=5;$('note').scrollIntoView()};
+$('pic').onclick=()=>{const n=names();if(!n.length){$('msg').textContent='请先填站点';$('msg').scrollIntoView();return}
+const c=$('cv'),x=c.getContext('2d');c.height=140+n.length*90;x.fillStyle='#fff';x.fillRect(0,0,720,c.height);
+x.fillStyle='#08735f';x.fillRect(0,0,720,110);x.fillRect(58,150,8,(n.length-1)*90);
+x.fillStyle='#fff';x.font='bold 44px sans-serif';x.fillText($('name').value||'路线',40,70,640);x.font='40px sans-serif';
+n.forEach((t,i)=>{const y=150+i*90;x.fillStyle='#08735f';x.beginPath();x.arc(62,y,16,0,7);x.fill();x.fillStyle='#10261f';x.fillText(t,110,y+14,580)});$('save2').hidden=false};
+$('save2').onclick=()=>{const a=document.createElement('a');a.href=$('cv').toDataURL('image/png');a.download=($('name').value||'route')+'.png';a.click()};
+$('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(routes)],{type:'application/json'}));a.download='routes.json';a.click()};
+$('imp').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d))throw 0;routes=d;store();$('msg').textContent='已导入 '+d.length+' 条'}catch(x){$('msg').textContent='文件格式不对'}};
+})();
+(()=>{
+const $=id=>document.getElementById(id),v=$('v');
+let routes=[];try{routes=JSON.parse(localStorage.getItem('routes'))||[]}catch(e){}
+let route,at=-1,area,start,worker;
+function options(){const q=$('q').value;const m=routes.filter(r=>r.name.includes(q)||r.stops.some(s=>s.name.includes(q)));
+$('pick').replaceChildren(...m.map(r=>new Option(r.name,r.name)));choose()}
+function choose(){route=routes.find(r=>r.name===$('pick').value);at=-1;$('rnote').textContent=route?route.note:'没有路线，请先到“整理路线”添加';draw()}
+function draw(){$('list').replaceChildren(...(route?route.stops:[]).map((s,i)=>{const li=document.createElement('li');li.textContent=s.name+(s.say?'（'+s.say+'）':'');if(i===at)li.className='on';li.onclick=()=>go(i);return li}))}
+function go(i){if(i===at)return;at=i;draw();const s=route.stops[i];speechSynthesis.cancel();
+const u=new SpeechSynthesisUtterance(s.name+'。'+s.say);u.lang='zh-TW';speechSynthesis.speak(u)}
+window.refresh=()=>{try{routes=JSON.parse(localStorage.getItem('routes'))||[]}catch(e){}options()};$('q').oninput=options;$('pick').onchange=choose;options();
+const pos=e=>{const r=v.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height].map(n=>Math.min(1,Math.max(0,n)))};
+v.onpointerdown=e=>{e.preventDefault();start=pos(e);v.setPointerCapture(e.pointerId)};
+v.onpointerup=e=>{if(!start)return;const p=pos(e),x=Math.min(p[0],start[0]),y=Math.min(p[1],start[1]),w=Math.abs(p[0]-start[0]),h=Math.abs(p[1]-start[1]);start=null;if(w<.02||h<.01)return;area=[x,y,w,h];
+Object.assign($('sel').style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'})};
+async function tick(){if(area&&route&&v.videoWidth){const[x,y,w,h]=area,W=v.videoWidth,H=v.videoHeight,c=document.createElement('canvas');c.width=w*W*2;c.height=h*H*2;
+c.getContext('2d').drawImage(v,x*W,y*H,w*W,h*H,0,0,c.width,c.height);
+const text=(await worker.recognize(c)).data.text.replace(/\s/g,'');$('rmsg').textContent='读到：'+text;
+let best=-1,score=.6;route.stops.forEach((s,i)=>{const ch=[...s.name];let k=ch.filter(a=>text.includes(a)).length/ch.length;if(text.includes(s.name))k=1+ch.length/100;if(k>score||(k===score&&i===at+1)){best=i;score=k}});
+if(best>=0)go(best)}setTimeout(tick,1000)}
+$('share').onclick=async()=>{try{v.srcObject=await navigator.mediaDevices.getDisplayMedia({video:true});
+if(!worker){$('rmsg').textContent='载入文字识别中';worker=await Tesseract.createWorker('chi_tra');tick()}}catch(e){$('rmsg').textContent='无法开始：请用电脑版 Chrome 打开，并允许共享画面'}};
+})();
+for(const n of [1,2])document.getElementById('t'+n).onclick=()=>{document.getElementById('p1').hidden=n!==1;document.getElementById('p2').hidden=n!==2;if(n===2)window.refresh()};
+</script></html>
